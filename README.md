@@ -7,6 +7,16 @@ all signed in as you on chatgpt.com.
 
 Sign in once with a bookmarklet, then run `gpty` from any directory.
 
+<details>
+    <summary> Watch the demo here > > > </summary>
+
+[terminal](https://github.com/user-attachments/assets/1720efee-68de-4e24-b19f-62629500e1a4)
+
+
+[mobile](https://github.com/user-attachments/assets/a6fe490b-a94f-4d57-9757-78126cf504e5)
+
+</details>
+
 > [!NOTE]
 > gpty is an unofficial client and is not affiliated with OpenAI. It talks to
 > the same private endpoints as the chatgpt.com web app, so a change on their
@@ -46,14 +56,7 @@ Sign in once with a bookmarklet, then run `gpty` from any directory.
   tokens by hand.
 - **Ayu Dark theme** across the chat, harness and image viewer.
 
-<details>
-    <summary> > > > View demo here > > > </summary>
 
-![mobile](https://github.com/user-attachments/assets/a6fe490b-a94f-4d57-9757-78126cf504e5)
-
-![terminal](https://github.com/user-attachments/assets/1720efee-68de-4e24-b19f-62629500e1a4)
-
-</details>
 
 ## Install
 
