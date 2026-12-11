@@ -1,0 +1,37 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+#
+# httpxp/
+
+# Private browser captures and authentication material
+*.har
+creds.json
+credentials*.json
+tokens*.json
+.env
+.env.*
+
+# Extracted challenge archive includes private session material
+/challenge/
+
+
+# Added by cargo
+
+/target
+
+# Rust build output and installed PyO3 module
+/target/
+src/_pow*.so
+src/_pow*.pyd
+challenge/
+**/__pycache__/
+httpxp/

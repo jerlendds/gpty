@@ -1,0 +1,13 @@
+import tiktoken
+
+
+def count_tokens_from_string(string: str, encoding_name: str = "o200k_base") -> int:
+    """Returns the number of tokens in a text string."""
+    encoding = tiktoken.get_encoding(encoding_name)
+    num_tokens = len(encoding.encode(string))
+    return num_tokens
+
+
+if __name__ == "__main__":
+    count = count_tokens_from_string("Blah blah helloing world")
+    print("Token count: ", count)

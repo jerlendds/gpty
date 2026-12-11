@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import shlex
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from gpty.harness.protocol import JsonValue
+
+ToolFn = Callable[[dict[str, JsonValue]], Awaitable[JsonValue]]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    name: str
+    description: str
+    fn: ToolFn
+
+
+@dataclass(slots=True)
+class ToolRegistry:
+    tools: dict[str, ToolSpec] = field(default_factory=dict)
+
+    def register(
+        self,
+        name: str,
+        description: str,
+        fn: ToolFn,
+    ) -> None:
+        self.tools[name] = ToolSpec(
+            name=name,
+            description=description,
+            fn=fn,
+        )
+
+    async def execute(
+        self,
+        name: str,
+        arguments: dict[str, JsonValue],
+    ) -> JsonValue:
+        spec = self.tools.get(name)
+        if spec is None:
+            return {
+                "error": "unknown_tool",
+                "name": name,
+                "available": sorted(self.tools),
+            }
+
+        try:
+            return await spec.fn(arguments)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            return {
+                "error": type(exc).__name__,
+                "message": str(exc),
+            }
+
+    def prompt_manifest(self) -> str:
+        if not self.tools:
+            return "No tools are registered."
+
+        return "\n".join(
+            f"- {spec.name}: {spec.description}"
+            for spec in sorted(self.tools.values(), key=lambda tool: tool.name)
+        )
+
+
+def default_tools(root: Path | None = None) -> ToolRegistry:
+    root = (root or Path.cwd()).resolve()
+    registry = ToolRegistry()
+
+    async def read_file(args: dict[str, JsonValue]) -> JsonValue:
+        raw = args.get("path")
+        if not isinstance(raw, str):
+            return {"error": "'path' must be a string"}
+
+        path = _inside_root(root, raw)
+        return {
+            "path": str(path.relative_to(root)),
+            "content": path.read_text(encoding="utf-8"),
+        }
+
+    async def list_files(args: dict[str, JsonValue]) -> JsonValue:
+        raw = args.get("path", ".")
+        if not isinstance(raw, str):
+            return {"error": "'path' must be a string"}
+
+        path = _inside_root(root, raw)
+        if not path.is_dir():
+            return {"error": "not_a_directory", "path": raw}
+
+        entries = []
+        for child in sorted(
+            path.iterdir(), key=lambda item: (not item.is_dir(), item.name)
+        ):
+            entries.append(
+                {
+                    "name": child.name,
+                    "type": "dir" if child.is_dir() else "file",
+                }
+            )
+        return {"path": raw, "entries": entries[:500]}
+
+    async def shell(args: dict[str, JsonValue]) -> JsonValue:
+        raw = args.get("command")
+        if not isinstance(raw, str):
+            return {"error": "'command' must be a string"}
+
+        argv = shlex.split(raw)
+        if not argv:
+            return {"error": "empty command"}
+
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=root,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await proc.communicate()
+
+        return {
+            "exit_code": proc.returncode,
+            "stdout": stdout.decode(errors="replace")[-16_000:],
+            "stderr": stderr.decode(errors="replace")[-16_000:],
+        }
+
+    registry.register("read_file", "Read a UTF-8 file inside the workspace.", read_file)
+    registry.register(
+        "list_files", "List a directory inside the workspace.", list_files
+    )
+    registry.register("shell", "Run one argv-style command in the workspace.", shell)
+
+    return registry
+
+
+def render_tool_result(value: JsonValue) -> str:
+    return json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
+
+
+def _inside_root(root: Path, raw: str) -> Path:
+    candidate = (root / raw).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise PermissionError(f"path escapes workspace: {raw}") from exc
+    return candidate

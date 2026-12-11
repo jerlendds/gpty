@@ -1,0 +1,20 @@
+[package]
+name = "chatgpt-pow"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autobins = false
+
+[lib]
+name = "_pow"
+path = "rust/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22.1"
+pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
+ryu-js = "1.0.3"
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+
+[features]
+extension-module = ["pyo3/extension-module"]

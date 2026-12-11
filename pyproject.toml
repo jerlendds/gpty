@@ -1,0 +1,47 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "gpty"
+version = "0.1.0"
+description = "A coding harness wrapped around chatgpt.com because what do we want? infinite tokens!!"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "brotli>=1.2.0",
+    "httpxp",
+    "pygments>=2.21.0",
+    "rich>=14.3.4",
+    "zstandard>=0.25.0",
+    "textual[syntax]>=8.2.8",
+    "tiktoken>=0.14.0",
+    "termvisage>=0.2.0",
+    "pillow>=10.4.0",
+    "pyturso>=0.7.2",
+    "termaid>=0.16.0",
+]
+
+
+[project.scripts]
+gpty = "gpty.harness:main"
+
+
+[tool.maturin]
+python-source = "src"
+module-name = "gpty._pow"
+features = ["extension-module"]
+exclude = ["creds.json"]
+include = ["src/challenge_runtime.mjs", "src/challenge_interpreter.js"]
+
+[tool.uv.workspace]
+members = ["httpxp"]
+
+[tool.uv.sources]
+httpxp = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pexpect>=4.9.0",
+    "textual-dev>=1.8.0",
+]
