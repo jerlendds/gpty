@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Install the gpty terminal client.
 #
+#   curl -fsSL https://raw.githubusercontent.com/jerlendds/gpty/main/install.sh | bash
+#   curl -fsSL .../install.sh | bash -s -- --version 0.3.1
+#
 #   ./install.sh                 # prebuilt wheels from the latest GitHub release
 #   ./install.sh --version 0.3.1 # a specific release
 #   ./install.sh --source        # build gpty + httpxp from this checkout (needs Rust)
@@ -11,6 +14,9 @@
 #   GITHUB_TOKEN  optional, raises the GitHub API rate limit
 set -euo pipefail
 
+# Everything runs inside main(), called on the last line, so a truncated
+# `curl | bash` download never runs half a script.
+main() {
 PYTHON_VERSION=3.13
 CONFIG_DIR="${HOME}/.chatgpt"
 HTTPXP_REPO="${HTTPXP_REPO:-https://github.com/jerlendds/httpxp.git}"
@@ -19,7 +25,24 @@ mode=release
 version=latest
 assume_yes=0
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() {
+  cat <<'USAGE'
+Install the gpty terminal client.
+
+  curl -fsSL https://raw.githubusercontent.com/jerlendds/gpty/main/install.sh | bash
+  curl -fsSL .../install.sh | bash -s -- --version 0.3.1
+
+  ./install.sh                 prebuilt wheels from the latest GitHub release
+  ./install.sh --version 0.3.1 a specific release
+  ./install.sh --source        build gpty + httpxp from this checkout (needs Rust)
+  ./install.sh -y              answer yes to prompts
+
+Environment overrides:
+  GPTY_REPO     GitHub repo to download releases from (default: origin remote, else jerlendds/gpty)
+  HTTPXP_REPO   git URL used by --source when ./httpxp is missing
+  GITHUB_TOKEN  optional, raises the GitHub API rate limit
+USAGE
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,13 +66,18 @@ die()  { printf '%serror:%s %s\n' "$red$bold" "$reset" "$*" >&2; exit 1; }
 
 confirm() {
   [ "$assume_yes" = 1 ] && return 0
-  [ -t 0 ] || return 1
+  # Under `curl | bash` stdin is the script itself, so ask on the terminal.
+  { : </dev/tty; } 2>/dev/null || return 1
   local reply
-  read -r -p "$1 [Y/n] " reply
+  read -r -p "$1 [Y/n] " reply </dev/tty
   case "$reply" in ''|y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
 }
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+# Empty when piped from curl: there is no script file, so no checkout.
+script_dir=
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 in_checkout=0
 if [ -n "$script_dir" ] && [ -f "$script_dir/pyproject.toml" ] \
    && grep -q '^name = "gpty"' "$script_dir/pyproject.toml"; then
@@ -157,9 +185,9 @@ install_release() {
   curl -fsSL -o "$workdir/wheels/${gpty_url##*/}" "$gpty_url"
   info "Downloading ${httpxp_url##*/}"
   curl -fsSL -o "$workdir/wheels/${httpxp_url##*/}" "$httpxp_url"
-  if [ -n "$bookmarklet_url" ]; then
-    curl -fsSL -o "$workdir/cp-tokens.bookmarklet.js" "$bookmarklet_url" || true
-  fi
+  # Older releases lack the bookmarklet asset; fall back to the repo's main branch.
+  [ -n "$bookmarklet_url" ] || bookmarklet_url="https://raw.githubusercontent.com/$repo/main/cp-tokens.bookmarklet.js"
+  curl -fsSL -o "$workdir/cp-tokens.bookmarklet.js" "$bookmarklet_url" || true
   uv_tool_install "$workdir/wheels/${gpty_url##*/}" "$workdir/wheels/${httpxp_url##*/}"
 }
 
@@ -291,3 +319,6 @@ cat <<EOF
   5. Run ${bold}gpty${reset} (agent harness) or ${bold}gpty chat${reset} (direct chat).
 
 EOF
+}
+
+main "$@"

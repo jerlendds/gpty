@@ -101,8 +101,11 @@ package (the challenge runtime and interpreter) and holds no captured data.
    Nothing is committed back; the tag is the source of truth.
 3. It builds abi3 wheels for gpty and httpxp on Linux x86_64/aarch64
    (manylinux_2_28) and macOS arm64/x86_64, then smoke-tests each one.
-4. It creates the GitHub release `vX.Y.Z` with the wheels, `install.sh` and
-   `cp-tokens.bookmarklet.js` attached.
+4. It creates the GitHub release `vX.Y.Z`, tagged on the pushed commit, with
+   every wheel that built plus `install.sh` and `cp-tokens.bookmarklet.js`.
+   One platform failing does not block the release: the others still ship,
+   and the release notes name the missing platform. Only a run where no
+   platform builds at all publishes nothing.
 
 To push without releasing, put `[skip ci]` in the commit message. To force a
 bump, run the workflow manually from the Actions tab.

@@ -49,22 +49,33 @@ Sign in once with a bookmarklet, then run `gpty` from any directory.
 ## Install
 
 ```sh
-git clone https://github.com/jerlendds/gpty && cd gpty
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/jerlendds/gpty/main/install.sh | bash
 ```
 
-`install.sh` downloads the prebuilt wheels for your platform (Linux x86_64/aarch64,
-macOS arm64/x86_64) from the latest GitHub release and installs `gpty` with
-[`uv tool`](https://docs.astral.sh/uv/concepts/tools/), so it runs from any
-directory. It offers to install uv if it is missing. Options:
+That's it: no clone and no Rust toolchain. The installer downloads the
+prebuilt wheels for your platform from the latest
+[GitHub release](https://github.com/jerlendds/gpty/releases) and installs
+`gpty` with [`uv tool`](https://docs.astral.sh/uv/concepts/tools/), so it runs
+from any directory. It offers to install uv if you don't have it. Prebuilt
+wheels cover Linux x86_64/aarch64 and macOS arm64/x86_64.
 
-| Command                      | Effect                                                         |
-| ---------------------------- | -------------------------------------------------------------- |
-| `./install.sh --version 0.2.0` | Install a specific release                                   |
-| `./install.sh --source`      | Build gpty and httpxp from this checkout (needs Rust, cmake, clang) |
-| `./install.sh -y`            | Answer yes to prompts                                          |
+Pass options after `bash -s --`:
 
-Run it again to upgrade. Uninstall with `uv tool uninstall gpty`.
+```sh
+curl -fsSL https://raw.githubusercontent.com/jerlendds/gpty/main/install.sh | bash -s -- --version 0.1.0
+```
+
+| Option          | Effect                                                              |
+| --------------- | ------------------------------------------------------------------- |
+| `--version X.Y.Z` | Install a specific release instead of the latest                  |
+| `-y`            | Answer yes to prompts (for example, installing uv)                  |
+| `--source`      | From a clone: build gpty and httpxp locally (needs Rust, cmake, clang) |
+
+To read the script before running it, download it first:
+`curl -fsSLO https://raw.githubusercontent.com/jerlendds/gpty/main/install.sh && less install.sh && bash install.sh`.
+From a clone, `./install.sh` does the same thing.
+
+Run the installer again to upgrade. Uninstall with `uv tool uninstall gpty`.
 
 At runtime gpty also needs **Node.js 22+** and **Chromium** (`chromium` on PATH,
 or set `CHATGPT_CHROMIUM=/path/to/chrome`). The installer warns if either is missing.
@@ -75,7 +86,7 @@ gpty reads your ChatGPT session from `~/.chatgpt/creds.json`. Get it with the
 `cp-tokens` bookmarklet:
 
 1. Add the bookmarklet to your bookmarks bar. Either:
-   - open `~/.chatgpt/bookmarklet.html` (written by `install.sh`) in your
+   - open `~/.chatgpt/bookmarklet.html` (written by the installer) in your
      browser and **drag the "gpty tokens" button to your bookmarks bar**, or
    - create a new bookmark by hand, name it `gpty tokens`, and paste the
      entire contents of [`cp-tokens.bookmarklet.js`](cp-tokens.bookmarklet.js)

@@ -74,7 +74,8 @@ jobs:
     name: wheels (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: true
+      # Let every platform finish: one failing platform must not block the release.
+      fail-fast: false
       matrix:
         include:
           - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64 }
@@ -147,8 +148,12 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
+  # Publishes the GitHub release (tag vX.Y.Z) with every wheel that built,
+  # plus install.sh and the bookmarklet. It runs even if some platforms failed;
+  # the release notes then name the missing ones.
   release:
     needs: [version, wheels]
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -166,16 +171,33 @@ jobs:
           PREVIOUS: ${{ needs.version.outputs.previous }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/gpty-*.whl)
+          if [ ${#wheels[@]} -eq 0 ]; then
+            echo "::error::No platform built; nothing to release"; exit 1
+          fi
+          missing=()
+          for platform in "manylinux_2_28_x86_64" "manylinux_2_28_aarch64" "macosx_.*_arm64" "macosx_.*_x86_64"; do
+            ls dist | grep -qE "^gpty-.*-${platform}\.whl$" || missing+=("${platform//.\*/*}")
+          done
           httpxp_sha="$(git ls-remote "https://github.com/$HTTPXP_REPO" "$HTTPXP_REF" | cut -f1)"
           {
             echo "## Install"
             echo
             echo '```sh'
-            echo "git clone https://github.com/$GITHUB_REPOSITORY && cd ${GITHUB_REPOSITORY#*/} && ./install.sh"
+            echo "curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | bash -s -- --version $VERSION"
             echo '```'
             echo
             echo "Built with httpxp \`${httpxp_sha:0:12}\` ($HTTPXP_REF)."
+            if [ ${#missing[@]} -gt 0 ]; then
+              echo
+              echo "> [!WARNING]"
+              echo "> No wheels for: ${missing[*]}. Those builds failed; see the workflow run."
+            fi
           } > notes.md
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning::Releasing without: ${missing[*]}"
+          fi
           notes_args=(--notes-file notes.md --generate-notes)
           [ -n "$PREVIOUS" ] && notes_args+=(--notes-start-tag "$PREVIOUS")
           ls -l dist
