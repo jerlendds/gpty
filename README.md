@@ -1,8 +1,50 @@
-# ChatGPT unofficial client
+# Unofficial ChatGPT client
 
-Python API, CLI, and Textual terminal workspace using [**httpxp**](https://github.com/jerlendds/httpxp).
-Requests are defined in Python; CLI and TUI operation requires no HAR files.
-The inspected challenge interpreter is bundled as a standalone JavaScript asset.
+**gpty** puts ChatGPT in your terminal. It runs on the ChatGPT plan you already
+pay for, so there are no API keys or per-token bills. You get a coding agent
+that works in your local project, a fast chat client, and a Python library,
+all signed in as you on chatgpt.com.
+
+Sign in once with a bookmarklet, then run `gpty` from any directory.
+
+> [!NOTE]
+> gpty is an unofficial client and is not affiliated with OpenAI. It talks to
+> the same private endpoints as the chatgpt.com web app, so a change on their
+> side can break it until gpty is updated. Use it within your plan's terms.
+
+## Features
+
+- **Agent harness (`gpty`).** A terminal coding agent backed by ChatGPT. The
+  model works in your current directory through `read_file`, `list_files` and
+  `shell` tools, limited to the workspace root. Fork a session into branches
+  (**Ctrl+B**), inspect each branch's state and context (**F2**), switch
+  between stream, graph and context views, and reuse saved prompts from a
+  prompt library (**Ctrl+P**).
+- **Chat client (`gpty chat`).** A Textual TUI with streaming replies,
+  Markdown, syntax-highlighted code, typeset LaTeX, and Mermaid diagrams drawn
+  in the terminal. It shows the server's thinking summaries and tool traces
+  when it sends them.
+- **All the models and thinking levels.** Pick the model and thinking level
+  (instant, medium, high, extra-high, pro) with **Ctrl+T**, `/thinking`, or
+  `--thinking`.
+- **Your existing conversations.** List, read and resume chats from
+  chatgpt.com, including archived ones, and continue any branch where it
+  left off.
+- **Images and files.** Attach images with `[!!path]` or paste them from the
+  clipboard (**Ctrl+V**), attach documents with `--file`, and long pastes are
+  uploaded as documents just as the web app does. Generated images appear in
+  the terminal through Kitty or iTerm graphics, with a full gallery viewer.
+- **Local archive.** Each conversation is saved under `~/.chatgpt/` as a text
+  transcript, the full JSON response, links, and downloaded images and files.
+- **Scriptable CLI.** `send`, `list`, `read` and `resume` print rich text in
+  a terminal and plain text or `--json` in pipes.
+- **Python API.** `ChatGPTClient` lets you script conversations from your own code.
+- **Automatic challenges.** gpty solves ChatGPT's anti-bot checks locally
+  (proof-of-work in Rust, the challenge script in an isolated headless
+  Chromium) and sends requests with Firefox-like TLS through
+  [httpxp](https://github.com/jerlendds/httpxp). You never copy one-time
+  tokens by hand.
+- **Ayu Dark theme** across the chat, harness and image viewer.
 
 ## Install
 

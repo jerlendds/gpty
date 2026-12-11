@@ -109,7 +109,9 @@ jobs:
         with:
           python-version: "3.13"
 
-      # BoringSSL (via wreq) needs cmake + clang inside the manylinux container.
+      # BoringSSL (via wreq/btls-sys) needs cmake to build and libclang for
+      # bindgen. The manylinux_2_28 container is AlmaLinux 8, which has neither.
+      # This script runs in the same shell as maturin, so the export applies.
       - name: Build httpxp
         uses: PyO3/maturin-action@v1
         with:
@@ -118,7 +120,12 @@ jobs:
           manylinux: "2_28"
           args: --release --out ${{ github.workspace }}/dist
           before-script-linux: |
-            dnf install -y cmake clang clang-devel llvm-devel perl-IPC-Cmd perl-FindBin golang || true
+            set -e
+            dnf install -y cmake clang clang-devel
+            libclang="$(find /usr/lib64 /usr/lib -name 'libclang.so*' -print -quit 2>/dev/null)"
+            if [ -z "$libclang" ]; then echo "libclang not found after install" >&2; exit 1; fi
+            export LIBCLANG_PATH="$(dirname "$libclang")"
+            echo "LIBCLANG_PATH=$LIBCLANG_PATH"
 
       - name: Build gpty
         uses: PyO3/maturin-action@v1
