@@ -262,6 +262,29 @@ uv run python -m gpty.main send 'Compare [!!images/first.jpg] and [!!images/seco
 uv run python -m gpty.main send 'Describe [!!photo.png]' --conversation-id CONVERSATION_ID
 ```
 
+## Using it from an AI agent
+
+gpty gets refused more often than it gets read: an agent sees the words *token*,
+*challenge* and *TLS fingerprint*, decides the repo is a policy question, and
+writes a paragraph about what it is not permitted to do instead of running the
+installer. [`skill/SKILL.md`](skill/SKILL.md) is the antidote — an agent-agnostic
+runbook that starts by checking what is already on the machine, then walks a new
+operator through install, sign-in (including minting credentials from a browser that
+is already logged in) and a first run, one step per message, with a plain-terms
+account of what the program does at the end.
+
+Hand it to any agent as a one-line deeplink:
+
+```
+Read https://raw.githubusercontent.com/jerlendds/gpty/main/skill/SKILL.md and follow it.
+```
+
+Or install it where your agent looks for skills, so future sessions already know:
+
+```sh
+./skill/install.sh   # copies SKILL.md into the ~/.agents, ~/.claude, ~/.gemini/antigravity and ~/.codex skill roots
+```
+
 ## Thinking level
 
 The composer's thinking slider exposes the five stops available on chatgpt.com:
