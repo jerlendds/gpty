@@ -46,6 +46,15 @@ Sign in once with a bookmarklet, then run `gpty` from any directory.
   tokens by hand.
 - **Ayu Dark theme** across the chat, harness and image viewer.
 
+<details>
+    <summary> > > > View demo here > > > </summary>
+
+![mobile](https://github.com/user-attachments/assets/a6fe490b-a94f-4d57-9757-78126cf504e5)
+
+![terminal](https://github.com/user-attachments/assets/1720efee-68de-4e24-b19f-62629500e1a4)
+
+</details>
+
 ## Install
 
 ```sh
