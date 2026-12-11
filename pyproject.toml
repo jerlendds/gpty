@@ -31,8 +31,9 @@ gpty = "gpty.harness:main"
 python-source = "src"
 module-name = "gpty._pow"
 features = ["extension-module"]
-exclude = ["creds.json"]
-include = ["src/challenge_runtime.mjs", "src/challenge_interpreter.js"]
+# Package data under src/gpty/ (challenge runtime JS, harness SYSTEM.md) is
+# included automatically. Keep private material out of every artifact.
+exclude = ["creds.json", "challenge/**", "**/*.har", "**/tokens*.json", "**/credentials*.json"]
 
 [tool.uv.workspace]
 members = ["httpxp"]

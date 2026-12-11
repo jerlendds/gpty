@@ -1,0 +1,179 @@
+name: Release
+
+# Every push to main builds wheels and publishes a new GitHub release.
+# The version is the latest vX.Y.Z tag bumped by the commit messages since it:
+#   "#major" or "BREAKING CHANGE"  -> major
+#   "#minor" or a "feat:" subject  -> minor
+#   anything else                  -> patch
+# Add [skip ci] to a commit message to push without releasing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (auto = from commit messages)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HTTPXP_REPO: jerlendds/httpxp
+  HTTPXP_REF: master
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      previous: ${{ steps.next.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: next
+        env:
+          BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          set -euo pipefail
+          previous="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)"
+          if [ -z "$previous" ]; then
+            # First release: use the version in pyproject.toml as is.
+            version="$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"/\1/p' pyproject.toml | head -n1)"
+          else
+            IFS=. read -r major minor patch <<< "${previous#v}"
+            bump="$BUMP"
+            if [ "$bump" = auto ]; then
+              log="$(git log --format='%s%n%b' "$previous..HEAD")"
+              if grep -qE '#major|BREAKING CHANGE' <<< "$log"; then bump=major
+              elif grep -qE '#minor|^feat(\(.+\))?!?:' <<< "$log"; then bump=minor
+              else bump=patch; fi
+            fi
+            case "$bump" in
+              major) version="$((major + 1)).0.0" ;;
+              minor) version="$major.$((minor + 1)).0" ;;
+              patch) version="$major.$minor.$((patch + 1))" ;;
+            esac
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$version (previous: ${previous:-none})"
+
+  wheels:
+    needs: version
+    name: wheels (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64 }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64 }
+          - { name: macos-arm64, runner: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v4
+
+      # httpxp is not on PyPI; build it from its own repo alongside gpty.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.HTTPXP_REPO }}
+          ref: ${{ env.HTTPXP_REF }}
+          path: httpxp
+
+      - name: Stamp version
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 - <<'EOF'
+          import os, re, pathlib
+          v = os.environ["VERSION"]
+          for name in ("pyproject.toml", "Cargo.toml"):
+              p = pathlib.Path(name)
+              s, n = re.subn(r'(?m)^version = "[^"]*"', f'version = "{v}"', p.read_text(), count=1)
+              assert n == 1, name
+              p.write_text(s)
+          EOF
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # BoringSSL (via wreq) needs cmake + clang inside the manylinux container.
+      - name: Build httpxp
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: httpxp
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --out ${{ github.workspace }}/dist
+          before-script-linux: |
+            dnf install -y cmake clang clang-devel llvm-devel perl-IPC-Cmd perl-FindBin golang || true
+
+      - name: Build gpty
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --out dist
+
+      - name: Smoke test
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install dist/httpxp-*.whl dist/gpty-*.whl
+          /tmp/smoke/bin/gpty --help
+          /tmp/smoke/bin/python -c "import gpty, gpty._pow, gpty.challenge, httpxp"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  release:
+    needs: [version, wheels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+        run: |
+          set -euo pipefail
+          httpxp_sha="$(git ls-remote "https://github.com/$HTTPXP_REPO" "$HTTPXP_REF" | cut -f1)"
+          {
+            echo "## Install"
+            echo
+            echo '```sh'
+            echo "git clone https://github.com/$GITHUB_REPOSITORY && cd ${GITHUB_REPOSITORY#*/} && ./install.sh"
+            echo '```'
+            echo
+            echo "Built with httpxp \`${httpxp_sha:0:12}\` ($HTTPXP_REF)."
+          } > notes.md
+          notes_args=(--notes-file notes.md --generate-notes)
+          [ -n "$PREVIOUS" ] && notes_args+=(--notes-start-tag "$PREVIOUS")
+          ls -l dist
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "gpty v$VERSION" \
+            "${notes_args[@]}" \
+            dist/*.whl install.sh cp-tokens.bookmarklet.js

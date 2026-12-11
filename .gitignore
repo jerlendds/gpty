@@ -32,6 +32,8 @@ tokens*.json
 /target/
 src/_pow*.so
 src/_pow*.pyd
-challenge/
+# Only the root extract is private; src/gpty/challenge/ is required source.
+/challenge/
 **/__pycache__/
-httpxp/
+# Dev checkout or symlink of jerlendds/httpxp (see DEVELOPMENT.md)
+/httpxp
