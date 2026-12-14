@@ -70,6 +70,7 @@ from gpty.inline_images import block_rows
 from gpty.model_picker import ModelPicker, Selection
 from gpty.models import KNOWN_MODELS, family_title
 from gpty.rendering import TUI_THEME, clean, tui_markdown, without_open_diagram
+from gpty.sourcemap import markdown_between
 
 # Below this many columns there is room for one pane at a time.
 COMPACT_WIDTH = 100
@@ -678,29 +679,113 @@ class TranscriptLog(RichLog):
 
     @property
     def marked_text(self) -> str:
-        """The dragged-over text, or nothing."""
+        """The dragged-over text as printed, or nothing."""
         if self._marked is None:
             return ""
         (first, _), (last, _) = self._marked
-        lines = []
+        lines: list[str] = []
         copied: set[int] = set()
         for y in range(first, min(last + 1, len(self.lines))):
-            columns = self._marked_columns(y)
-            text, drawn = "", False
-            for segment in self.lines[y].crop(*columns) if columns else ():
-                if latex := _latex(segment):
-                    # However many cells it is drawn in, its source goes in once.
-                    if latex[0] not in copied:
-                        copied.add(latex[0])
-                        if "\n" in latex[1] and not text.strip():
-                            text = ""  # its other lines are not indented to match
-                        text += latex[1]
-                    drawn = True
-                else:
-                    text += segment.text
-            if text.strip() or not drawn:
-                lines.append(text.rstrip())
+            self._printed_line(y, lines, copied)
         return "\n".join(lines).strip("\n")
+
+    def _printed_line(self, y: int, lines: list[str], copied: set[int]) -> None:
+        """Add the dragged-over part of a line as printed, equations as written."""
+        columns = self._marked_columns(y)
+        text, drawn = "", False
+        for segment in self.lines[y].crop(*columns) if columns else ():
+            if latex := _latex(segment):
+                # However many cells it is drawn in, its source goes in once.
+                if latex[0] not in copied:
+                    copied.add(latex[0])
+                    if "\n" in latex[1] and not text.strip():
+                        text = ""  # its other lines are not indented to match
+                    text += latex[1]
+                drawn = True
+            else:
+                text += segment.text
+        if text.strip() or not drawn:
+            lines.append(text.rstrip())
+
+    @property
+    def marked_markdown(self) -> str:
+        """The dragged-over text as it was written: the Markdown behind a message.
+
+        Lines outside any message body (headings, folds, notices) come as printed.
+        """
+        if self._marked is None:
+            return ""
+        (first, _), (last, _) = self._marked
+        last = min(last, len(self.lines) - 1)
+        lines: list[str] = []
+        copied: set[int] = set()
+        y = first
+        while y <= last:
+            span = next(((start, end, message) for start, end, message in self._spans
+                         if start <= y < end), None)
+            if span is not None and self._in_body(y):
+                stop = y
+                while stop + 1 <= min(last, span[1] - 1) and self._in_body(stop + 1):
+                    stop += 1
+                written = self._written(span, y, stop)
+                if written is not None:
+                    if written:
+                        lines.extend(written.split("\n"))
+                    y = stop + 1
+                    continue
+            self._printed_line(y, lines, copied)
+            y += 1
+        return "\n".join(lines).strip("\n")
+
+    def _in_body(self, y: int) -> bool:
+        """Whether a transcript line is part of a message body, behind its bar."""
+        return next(iter(self.lines[y]), Segment("")).text == self.BAR
+
+    def _written(self, span: tuple[int, int, LogMessage], top: int, bottom: int) -> str | None:
+        """The Markdown behind the marked part of message body lines ``top`` to ``bottom``.
+
+        None if the print cannot be matched to it.
+        """
+        start, end, message = span
+        printed: list[str] = []
+        marked: list[int] = []
+        line_start = False
+        seen: set[int] = set()
+        touched = self._touched()
+        for y in range(start, end):
+            if not self._in_body(y):
+                continue
+            columns = self._marked_columns(y) if top <= y <= bottom else None
+            x, first_on_line = 0, True
+            for segment in self.lines[y]:
+                at, x = x, x + segment.cell_length
+                if at < len(self.BAR):
+                    continue
+                if latex := _latex(segment):
+                    # An equation is written once, and taken whole if touched.
+                    if latex[0] in seen:
+                        continue
+                    seen.add(latex[0])
+                    hit = latex[0] in touched
+                    characters = [(hit, c) for c in latex[1] if not c.isspace()]
+                else:
+                    characters = []
+                    for c in segment.text:
+                        if not c.isspace():
+                            characters.append((columns is not None
+                                               and columns[0] <= at < columns[1], c))
+                        at += cell_len(c)
+                for hit, c in characters:
+                    if hit:
+                        if not marked:
+                            line_start = first_on_line
+                        marked.append(len(printed))
+                    printed.append(c)
+                    first_on_line = False
+        if not marked:
+            return ""
+        return markdown_between("".join(printed), message.text, marked[0], marked[-1],
+                                line_start=line_start)
 
     def unmark(self) -> bool:
         """Drop the dragged-over range. False if there was none."""
@@ -1644,11 +1729,15 @@ class WorkspaceApp(App[None]):
         self._load_history()
 
     def action_toggle_history(self) -> None:
-        showing = self._side == "history" and self.sidebar_open
-        if showing and self.compact:
+        """Open the sidebar on history, or put the whole sidebar away."""
+        if not (self._side == "history" and self.sidebar_open):
+            self.action_show_side("history")
+        elif self.compact:
             self.action_back_to_composer()
         else:
-            self.action_show_side("message" if showing else "history")
+            self._sidebar_override = False
+            self._set_sidebar_visibility()
+            self.composer.focus()
 
     @work(exclusive=True, group="history-list")
     async def _load_history(self) -> None:
@@ -2033,7 +2122,7 @@ class WorkspaceApp(App[None]):
     def copy_marked(self) -> bool:
         """Copy the text dragged over in the transcript. False if there is none."""
         log = self.active_log if self.screen is self.screen_stack[0] else None
-        text = log.marked_text if log is not None else ""
+        text = log.marked_markdown if log is not None else ""
         if not text:
             return False
         self.copy_to_clipboard(text)

@@ -54,7 +54,7 @@ from gpty.harness.ash_adapter import AshEventSink, strip_bind_marker
 from gpty.harness.chatgpt_model import ChatGPTModel, load_chatgpt_model
 from gpty.harness.engine import Harness, HarnessConfig
 from gpty.harness.model import StubModel, describe_model
-from gpty.harness.prompts import Prompt, PromptLibrary
+from gpty.harness.prompts import Prompt, PromptLibrary, parse_tags
 from gpty.harness.protocol import partial_text
 from gpty.harness.state import (
     PROMPT_OFFSET_KEY,
@@ -210,9 +210,50 @@ PromptPalette {
     border: none;
     text-style: bold;
 }
-#prompt-close { background: $g-raised; color: $g-ink; margin-right: 1; }
+#prompt-close, #prompt-new, #prompt-remove { background: $g-raised; color: $g-ink; margin-right: 1; }
 #prompt-insert { background: $g-accent; color: $g-ground; }
-#prompt-insert.-off { background: $g-raised; color: $g-faint; }
+#prompt-insert.-off, #prompt-remove.-off { background: $g-raised; color: $g-faint; }
+
+PromptEditor, PromptRemoval {
+    align: center middle;
+    background: $g-ground 70%;
+}
+#editor-dialog {
+    width: 86%;
+    height: 82%;
+    padding: 0 1;
+    background: $g-rail;
+    border: round $g-accent;
+}
+#removal-dialog {
+    width: 60;
+    max-width: 100%;
+    height: auto;
+    padding: 1 2;
+    background: $g-rail;
+    border: round $g-accent;
+}
+#editor-heading, #removal-heading { height: 1; margin: 1 0; color: $g-accent; text-style: bold; }
+#removal-detail { color: $g-ink; margin-bottom: 1; }
+#editor-title, #editor-tags {
+    background: $g-ground;
+    border: round $g-line;
+    color: $g-ink;
+}
+#editor-title:focus, #editor-tags:focus { border: round $g-accent; background-tint: $foreground 0%; }
+#editor-body { height: 1fr; background: $g-ground; border: round $g-line; }
+#editor-body:focus { border: round $g-accent; }
+#editor-bar, #removal-bar { height: 1; margin: 1 0 0 0; }
+#editor-bar Button, #removal-bar Button {
+    width: 1fr;
+    min-width: 0;
+    height: 1;
+    border: none;
+    text-style: bold;
+}
+#editor-cancel, #removal-keep { background: $g-raised; color: $g-ink; margin-right: 1; }
+#editor-save, #removal-confirm { background: $g-accent; color: $g-ground; }
+PromptEditor.-phone #editor-dialog { width: 100%; height: 100%; border: none; }
 
 /* A phone: the whole screen, a list to thumb through, the chosen prompt
    below it, and buttons for what the keys would do. */
@@ -242,26 +283,143 @@ class PromptSelected(Message):
         self.prompt = prompt
 
 
+class PromptEditor(ModalScreen[Prompt | None]):
+    """Write a new prompt into the library; it is saved as Markdown."""
+
+    CSS = PROMPT_CSS
+
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("ctrl+s", "save", "Save", priority=True),
+    ]
+
+    def __init__(self, library: PromptLibrary, body: str = "") -> None:
+        super().__init__()
+        self.library = library
+        self.body = body
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="editor-dialog"):
+            yield Label(
+                f"{icons.PROMPTS} NEW PROMPT" if self.phone
+                else f"{icons.PROMPTS} NEW PROMPT  /  ctrl+s save  /  esc cancel",
+                id="editor-heading",
+            )
+            yield Input(placeholder="Title", id="editor-title")
+            yield Input(placeholder="Tags, separated by commas (optional)", id="editor-tags")
+            yield TextArea(self.body, id="editor-body", soft_wrap=True)
+            with Horizontal(id="editor-bar"):
+                for button in (Button(f"{icons.CLOSE} CANCEL", id="editor-cancel"),
+                               Button("✓ SAVE", id="editor-save")):
+                    button.can_focus = False
+                    yield button
+
+    @property
+    def phone(self) -> bool:
+        return self.app.compact or self.app.on_phone
+
+    def on_mount(self) -> None:
+        self.set_class(self.phone, "-phone")
+        self.query_one("#editor-title", Input).focus()
+
+    @on(Input.Submitted)
+    def _next_field(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.focus_next()
+
+    @on(Button.Pressed, "#editor-cancel")
+    def _cancel_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_cancel()
+
+    @on(Button.Pressed, "#editor-save")
+    def _save_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_save()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def action_save(self) -> None:
+        title = self.query_one("#editor-title", Input).value
+        tags = parse_tags(self.query_one("#editor-tags", Input).value)
+        body = self.query_one("#editor-body", TextArea).text
+        try:
+            prompt = self.library.add(title, body, tags)
+        except ValueError as exc:
+            self.notify(str(exc), severity="warning")
+            missing = "#editor-title" if not title.strip() else "#editor-body"
+            self.query_one(missing).focus()
+            return
+        except OSError as exc:
+            self.notify(str(exc), severity="error", title="Could not save the prompt")
+            return
+        self.dismiss(prompt)
+
+
+class PromptRemoval(ModalScreen[bool]):
+    """Ask before a saved prompt is deleted."""
+
+    CSS = PROMPT_CSS
+
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("escape,n", "dismiss(False)", "Keep"),
+        Binding("y,enter", "dismiss(True)", "Remove"),
+    ]
+
+    def __init__(self, prompt: Prompt) -> None:
+        super().__init__()
+        self.prompt = prompt
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="removal-dialog"):
+            yield Label("Remove this prompt?", id="removal-heading")
+            detail = Text()
+            detail.append(self.prompt.title, style=f"bold {GOLD}")
+            if self.prompt.path is not None:
+                detail.append(f"\nDeletes {self.prompt.path}", style=FAINT)
+            yield Static(detail, id="removal-detail")
+            with Horizontal(id="removal-bar"):
+                for button in (Button("KEEP  n", id="removal-keep"),
+                               Button("REMOVE  y", id="removal-confirm")):
+                    button.can_focus = False
+                    yield button
+
+    @on(Button.Pressed, "#removal-keep")
+    def _keep_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(False)
+
+    @on(Button.Pressed, "#removal-confirm")
+    def _remove_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(True)
+
+
 class PromptPalette(ModalScreen[Prompt | None]):
     CSS = PROMPT_CSS
 
     BINDINGS: ClassVar[list[Binding]] = [
         Binding("escape", "cancel", "Close"),
         Binding("enter", "insert", "Insert"),
+        Binding("ctrl+n", "new", "New prompt", priority=True),
+        Binding("ctrl+d", "remove", "Remove prompt", priority=True),
         Binding("ctrl+j", "down", "Down", show=False),
         Binding("ctrl+k", "up", "Up", show=False),
     ]
 
-    def __init__(self, library: PromptLibrary) -> None:
+    def __init__(self, library: PromptLibrary, draft: str = "") -> None:
         super().__init__()
         self.library = library
+        self.draft = draft  # what a new prompt starts from
         self.visible_prompts: list[Prompt] = []
 
     def compose(self) -> ComposeResult:
         with Container(id="prompt-dialog"):
             yield Label(
                 f"{icons.PROMPTS} PROMPT LIBRARY" if self.phone
-                else f"{icons.PROMPTS} PROMPT LIBRARY  /  enter insert  /  esc close",
+                else f"{icons.PROMPTS} PROMPT LIBRARY  /  enter insert  /  ctrl+n new"
+                     "  /  ctrl+d remove  /  esc close",
                 id="prompt-heading",
             )
             yield Input(
@@ -274,6 +432,8 @@ class PromptPalette(ModalScreen[Prompt | None]):
                 yield Static(id="prompt-preview")
             with Horizontal(id="prompt-bar"):
                 for button in (Button(f"{icons.CLOSE} CLOSE", id="prompt-close"),
+                               Button("+ NEW", id="prompt-new"),
+                               Button("− REMOVE", id="prompt-remove"),
                                Button("✓ INSERT", id="prompt-insert")):
                     button.can_focus = False
                     yield button
@@ -304,6 +464,55 @@ class PromptPalette(ModalScreen[Prompt | None]):
         event.stop()
         self.action_insert()
 
+    @on(Button.Pressed, "#prompt-new")
+    def _new_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_new()
+
+    @on(Button.Pressed, "#prompt-remove")
+    def _remove_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_remove()
+
+    @property
+    def current(self) -> Prompt | None:
+        index = self.query_one("#prompt-list", ListView).index
+        if index is None or not 0 <= index < len(self.visible_prompts):
+            return None
+        return self.visible_prompts[index]
+
+    def action_new(self) -> None:
+        def saved(prompt: Prompt | None) -> None:
+            if prompt is None:
+                return
+            self.query_one("#prompt-search", Input).value = ""
+            self._populate("", select=prompt.id)
+            self.notify(f"Saved {prompt.title!r}.", timeout=2)
+
+        self.app.push_screen(PromptEditor(self.library, self.draft), saved)
+
+    def action_remove(self) -> None:
+        prompt = self.current
+        if prompt is None:
+            return
+        if prompt.builtin:
+            self.notify(f"{prompt.title!r} is built in and cannot be removed.", severity="warning")
+            return
+
+        def answered(remove: bool | None) -> None:
+            if not remove:
+                return
+            try:
+                self.library.remove(prompt.id)
+            except OSError as exc:
+                self.notify(str(exc), severity="error", title="Could not remove the prompt")
+                return
+            index = self.query_one("#prompt-list", ListView).index or 0
+            self._populate(self.query_one("#prompt-search", Input).value, index=index)
+            self.notify(f"Removed {prompt.title!r}.", timeout=2)
+
+        self.app.push_screen(PromptRemoval(prompt), answered)
+
     @on(Input.Changed, "#prompt-search")
     def search_changed(self, event: Input.Changed) -> None:
         self._populate(event.value)
@@ -315,6 +524,7 @@ class PromptPalette(ModalScreen[Prompt | None]):
             return
 
         prompt = self.visible_prompts[index]
+        self._refresh_remove()
         tags = "  ".join(f"[{tag}]" for tag in prompt.tags)
         preview = Text()
         preview.append(prompt.title, style=f"bold {GOLD}")
@@ -342,7 +552,7 @@ class PromptPalette(ModalScreen[Prompt | None]):
     def action_up(self) -> None:
         self.query_one("#prompt-list", ListView).action_cursor_up()
 
-    def _populate(self, query: str) -> None:
+    def _populate(self, query: str, *, select: str | None = None, index: int = 0) -> None:
         self.visible_prompts = self.library.search(query)
         view = self.query_one("#prompt-list", ListView)
         view.clear()
@@ -356,11 +566,18 @@ class PromptPalette(ModalScreen[Prompt | None]):
             view.append(ListItem(Static(label)))
 
         if self.visible_prompts:
-            view.index = 0
+            ids = [prompt.id for prompt in self.visible_prompts]
+            view.index = ids.index(select) if select in ids else min(index, len(ids) - 1)
         else:
             self.query_one("#prompt-preview", Static).update(
-                Text("No prompt matches.", style=FAINT))
+                Text("No prompt matches." if self.library.prompts else
+                     "No prompts yet. Press ctrl+n to add one.", style=FAINT))
         self.query_one("#prompt-insert", Button).set_class(not self.visible_prompts, "-off")
+        self._refresh_remove()
+
+    def _refresh_remove(self) -> None:
+        prompt = self.current
+        self.query_one("#prompt-remove", Button).set_class(prompt is None or prompt.builtin, "-off")
 
 
 class HarnessApp(WorkspaceApp):
@@ -404,7 +621,7 @@ class HarnessApp(WorkspaceApp):
         self.can_attach = isinstance(harness.model, ChatGPTModel)
         self.ash_sink = ash_sink
         self.state_path = state_path
-        self.prompts = PromptLibrary()
+        self.prompts = PromptLibrary.load()
         self._run_task: asyncio.Task[None] | None = None
         self._quit_armed = False
         self._quit_timer: Timer | None = None
@@ -776,6 +993,12 @@ class HarnessApp(WorkspaceApp):
         self._just_pasted = False
         super().action_focus_attachments()
 
+    def check_action(self, action: str, parameters: tuple) -> bool | None:
+        # A dialog's own keys (ctrl+s saves a prompt) come before these.
+        if action in {"submit", "prompts", "fork"} and self.screen is not self.screen_stack[0]:
+            return False
+        return super().check_action(action, parameters)
+
     def action_focus_composer(self) -> None:
         self.query_one("#composer", TextArea).focus()
 
@@ -794,7 +1017,8 @@ class HarnessApp(WorkspaceApp):
             composer.focus()
             composer.move_cursor((composer.document.line_count - 1, 0))
 
-        self.push_screen(PromptPalette(self.prompts), insert)
+        draft = self.query_one("#composer", TextArea).text
+        self.push_screen(PromptPalette(self.prompts, draft), insert)
 
     def action_fork(self) -> None:
         if self.busy:

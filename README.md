@@ -351,7 +351,10 @@ never automatically retried.
 
 The agent harness keeps **Enter** for newlines and **Ctrl+S** to run. Its sidebar
 also contains branches; **Ctrl+B** forks, **F2** opens branch state, and
-**Ctrl+P** opens the prompt library.
+**Ctrl+P** opens the prompt library. In the library, **Ctrl+N** adds a prompt
+(starting from the current draft) and **Ctrl+D** removes the highlighted one.
+Added prompts are saved as Markdown files in `~/.chatgpt/prompts/`, beside the
+config file, and can also be written or edited there by hand.
 
 `/auto` restores automatic challenges. An explicit `--tokens` or `/tokens <path>`
 selects the optional external file provider. It reloads per turn, checks any

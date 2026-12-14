@@ -220,7 +220,7 @@ install_source() {
 
 uv_tool_install() {
   info "Installing gpty with uv tool (Python $PYTHON_VERSION)"
-  uv tool install --force --python "$PYTHON_VERSION" "$1" --with "$2"
+  uv tool install --force --python "$PYTHON_VERSION" "$1" --with "$2" --with "termvisage>=0.2.0"
 }
 
 if [ "$mode" = release ]; then

@@ -164,6 +164,24 @@ class MobileTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("backspace")
                 self.assertFalse(app.drawer_open)
 
+    async def test_ctrl_h_toggles_the_wide_sidebar(self):
+        for app in apps():
+            async with app.run_test(size=(160, 40)) as pilot:
+                await pilot.pause()
+                sidebar = app.query_one("#sidebar")
+                self.assertTrue(sidebar.display)
+                await pilot.press("ctrl+h")
+                await pilot.pause()
+                self.assertTrue(app.query_one("#side-history").display)
+                await pilot.press("ctrl+h")
+                await pilot.pause()
+                self.assertFalse(sidebar.display)
+                self.assertIs(app.focused, app.composer)
+                await pilot.press("ctrl+h")
+                await pilot.pause()
+                self.assertTrue(sidebar.display)
+                self.assertTrue(app.query_one("#side-history").display)
+
     async def test_library_from_a_phone(self):
         app = next(apps())
         async with app.run_test(size=(45, 40)) as pilot:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import random
 from collections.abc import Awaitable, Callable
@@ -43,7 +44,10 @@ def load_instructions(path: Path | None = None) -> str:
 
 @dataclass(frozen=True, slots=True)
 class HarnessConfig:
-    max_steps: int = 24
+    # None: run until the model answers, yields, or the run is cancelled.
+    max_steps: int | None = None
+    # Stop a run after this many unparseable model responses in a row.
+    max_protocol_errors: int = 5
     max_retries: int = 3
     retry_base_seconds: float = 0.35
     retry_max_seconds: float = 4.0
@@ -142,7 +146,10 @@ class Harness:
             self._cancel_event.clear()
             self._append_user(text.rstrip())
 
-            for step in range(self.config.max_steps):
+            limit = self.config.max_steps
+            steps = itertools.count() if limit is None else range(limit)
+            protocol_errors = 0
+            for step in steps:
                 if self._cancel_event.is_set():
                     self._append(
                         EventKind.SYSTEM,
@@ -190,7 +197,18 @@ class Harness:
                             "step": step,
                         },
                     )
+                    protocol_errors += 1
+                    if protocol_errors >= self.config.max_protocol_errors:
+                        self._append(
+                            EventKind.ERROR,
+                            f"stopped after {protocol_errors} invalid model "
+                            "responses in a row",
+                            metadata={"protocol_limit": True, "step": step},
+                        )
+                        return
                     continue
+
+                protocol_errors = 0
 
                 if isinstance(response, TextOutput):
                     self._append(

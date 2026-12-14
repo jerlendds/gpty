@@ -16,12 +16,14 @@ dependencies = [
     "zstandard>=0.25.0",
     "textual[syntax]>=8.2.8",
     "tiktoken>=0.14.0",
-    "termvisage>=0.2.0",
     "pillow>=10.4.0",
     "pyturso>=0.7.2",
     "termaid>=0.16.0",
 ]
 
+
+[project.optional-dependencies]
+viewer = ["termvisage>=0.2.0"]
 
 [project.scripts]
 gpty = "gpty.harness:main"
@@ -43,6 +45,7 @@ httpxp = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "termvisage>=0.2.0",
     "pexpect>=4.9.0",
     "textual-dev>=1.8.0",
 ]
