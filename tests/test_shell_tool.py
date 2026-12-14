@@ -27,6 +27,31 @@ class ShellToolTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
+    def test_string_runs_in_a_shell(self):
+        (self.root / "a.txt").write_text("one\ntwo\nthree\n")
+        result = run_shell(self.root, "grep -n o a.txt | head -1; echo $((1 + 1)) && echo ok")
+        self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(result["stdout"], "1:one\n2\nok\n")
+
+    def test_list_is_exact_argv_without_a_shell(self):
+        result = run_shell(self.root, ["printf", "%s|", "a b", "$HOME", "x;y"])
+        self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(result["stdout"], "a b|$HOME|x;y|")
+
+    def test_list_may_invoke_a_shell_itself(self):
+        result = run_shell(self.root, ["sh", "-lc", "echo hi | tr a-z A-Z"])
+        self.assertEqual(result["stdout"], "HI\n")
+
+    def test_bad_command_shapes_are_reported(self):
+        for command in (None, 5, ["ls", 1], [], "", "   "):
+            result = run_shell(self.root, command)
+            self.assertIn("error", result, command)
+
+    def test_shell_syntax_errors_come_back_as_output(self):
+        result = run_shell(self.root, "echo 'unclosed")
+        self.assertNotEqual(result["exit_code"], 0)
+        self.assertTrue(result["stderr"])
+
     def test_stdin_is_empty_so_reads_return_immediately(self):
         result = run_shell(self.root, "sh -c 'cat; echo done'")
         self.assertEqual(result["exit_code"], 0)

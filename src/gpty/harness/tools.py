@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import signal
-import shlex
+import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +12,8 @@ from pathlib import Path
 from gpty.harness.protocol import JsonValue
 
 SHELL_TIMEOUT_SECONDS = 300.0
+# bash -c, not -lc: a login profile is slow and may print or change the env.
+_SHELL = shutil.which("bash") or "sh"
 
 ToolFn = Callable[[dict[str, JsonValue]], Awaitable[JsonValue]]
 
@@ -110,10 +112,15 @@ def default_tools(root: Path | None = None) -> ToolRegistry:
 
     async def shell(args: dict[str, JsonValue]) -> JsonValue:
         raw = args.get("command")
-        if not isinstance(raw, str):
-            return {"error": "'command' must be a string"}
-
-        argv = shlex.split(raw)
+        # A string is a shell command line: models write pipes, `;` and `&&`
+        # whether told to or not, and splitting it without a shell turns those
+        # into stray arguments. A list is exact argv and skips the shell.
+        if isinstance(raw, str):
+            argv = [_SHELL, "-c", raw] if raw.strip() else []
+        elif isinstance(raw, list) and all(isinstance(part, str) for part in raw):
+            argv = list(raw)
+        else:
+            return {"error": "'command' must be a string or a list of strings"}
         if not argv:
             return {"error": "empty command"}
 
@@ -160,7 +167,11 @@ def default_tools(root: Path | None = None) -> ToolRegistry:
     registry.register(
         "list_files", "List a directory inside the workspace.", list_files
     )
-    registry.register("shell", "Run one argv-style command in the workspace.", shell)
+    registry.register(
+        "shell",
+        "Run a command in the workspace: a string runs in bash; a list is exact argv.",
+        shell,
+    )
 
     return registry
 

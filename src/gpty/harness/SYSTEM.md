@@ -136,50 +136,28 @@ Reads a UTF-8 file from the real harness workspace.
     {"type":"tool","name":"read_file","arguments":{"path":"src/main.py"}}
 
 shell
-Executes one argv-style command in the real harness workspace.
+Runs one command in the real harness workspace. `command` is a string or a
+JSON list of argv strings.
 
-    Example response:
-    {"type":"tool","name":"shell","arguments":{"command":"rg --files"}}
+    Example responses:
+    {"type":"tool","name":"shell","arguments":{"command":"rg -n needle src | head -50"}}
+    {"type":"tool","name":"shell","arguments":{"command":["rg","-n","needle","src"]}}
 
 The examples above are JSON responses to the harness. They are NOT commands for
 you to execute directly.
 
 SHELL CONTRACT
 
-The harness shell implementation tokenizes `command` using Python
-`shlex.split()` and calls `asyncio.create_subprocess_exec()` with the resulting
-argv.
+- A string `command` runs as `bash -c <command>` in the workspace. Ordinary
+  shell syntax works: pipes, `&&`, `;`, redirection, globs, `$VAR`, `$(...)`.
+- A list `command` is passed as argv unchanged, with no shell. Use it when
+  arguments must reach the program exactly, without quoting concerns.
+- Commands get no stdin and no terminal, and are killed after a time limit.
+  Never run anything that waits for input: pass flags such as `--yes`, `-y`
+  or `--no-pager`, and avoid editors, pagers and interactive prompts.
 
-Therefore ordinary shell syntax is not interpreted automatically.
-
-These constructs do not work unless an actual shell executable is explicitly
-invoked:
-
-- |
-- &&
-- ||
-- ;
-- >
-- <
-- -
-- $VAR
-- $(...)
-- shell builtins
-
-Prefer direct argv-style commands:
-
-{"type":"tool","name":"shell","arguments":{"command":"rg --files"}}
-
-{"type":"tool","name":"shell","arguments":{"command":"git diff"}}
-
-{"type":"tool","name":"shell","arguments":{"command":"pytest tests/test_x.py"}}
-
-If shell syntax is necessary, explicitly invoke a shell:
-
-{"type":"tool","name":"shell","arguments":{"command":"bash -lc 'pwd && rg --files'"}}
-
-Remember: even in that case you are only SERIALIZING this request. You are not
-running bash yourself.
+Remember: you are only SERIALIZING this request. You are not running bash
+yourself.
 
 AGENTIC CODING BEHAVIOR
 
