@@ -5,8 +5,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from src.chatgpt import ChatGPTClient, ChatGPTError
-from src.main import main
+from gpty.chatgpt import ChatGPTClient, ChatGPTError
+from gpty.main import main
 
 
 class ConversationTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class ConversationTests(unittest.TestCase):
             client._get('/backend-api/conversations')
 
     def test_cli_list_and_history(self):
-        with patch('src.main.ChatGPTClient') as cls:
+        with patch('gpty.main.ChatGPTClient') as cls:
             client = cls.return_value.__enter__.return_value
             client.list_conversations.return_value = {'items': [{'id': 'a', 'title': 'Hello'}]}
             client.get_conversation.return_value = {'mapping': {'a': {}}}

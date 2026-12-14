@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
 import shlex
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from gpty.harness.protocol import JsonValue
+
+SHELL_TIMEOUT_SECONDS = 300.0
 
 ToolFn = Callable[[dict[str, JsonValue]], Awaitable[JsonValue]]
 
@@ -113,19 +117,44 @@ def default_tools(root: Path | None = None) -> ToolRegistry:
         if not argv:
             return {"error": "empty command"}
 
+        # The TUI owns the terminal. A child that inherits it as stdin (or
+        # opens /dev/tty) would block on prompts such as npx's "Ok to
+        # proceed?" and steal the TUI's input bytes, leaking mouse-report
+        # escape sequences into the composer. Give it no stdin and its own
+        # session, which also drops the controlling terminal.
         proc = await asyncio.create_subprocess_exec(
             *argv,
             cwd=root,
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
-        stdout, stderr = await proc.communicate()
+        timed_out = False
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(), SHELL_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            timed_out = True
+            _kill_group(proc)
+            stdout, stderr = await proc.communicate()
+        except BaseException:
+            _kill_group(proc)
+            raise
 
-        return {
+        result: dict[str, JsonValue] = {
             "exit_code": proc.returncode,
             "stdout": stdout.decode(errors="replace")[-16_000:],
             "stderr": stderr.decode(errors="replace")[-16_000:],
         }
+        if timed_out:
+            result["error"] = "timeout"
+            result["message"] = (
+                f"command killed after {SHELL_TIMEOUT_SECONDS:g}s; "
+                "it has no stdin, so pass flags that skip interactive prompts"
+            )
+        return result
 
     registry.register("read_file", "Read a UTF-8 file inside the workspace.", read_file)
     registry.register(
@@ -147,3 +176,13 @@ def _inside_root(root: Path, raw: str) -> Path:
     except ValueError as exc:
         raise PermissionError(f"path escapes workspace: {raw}") from exc
     return candidate
+
+
+def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    """Kill the command and anything it spawned (it leads its own session)."""
+    if proc.returncode is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass

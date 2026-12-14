@@ -3,8 +3,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from src.chatgpt import ChatGPTClient
-from src.sse import ReplyPending, StreamError, UnsupportedPatch, patch as apply_patch, read_reply
+from gpty.chatgpt import ChatGPTClient
+from gpty.sse import ReplyPending, StreamError, UnsupportedPatch, patch as apply_patch, read_reply
 
 
 def frames(*items):
@@ -62,7 +62,7 @@ class StreamRecoveryTests(unittest.TestCase):
         client = object.__new__(ChatGPTClient)
         client._get = Mock(side_effect=[history(partial), history(final)])
         client.send = Mock()
-        with patch('src.chatgpt.time.sleep'), self.assertLogs('src.chatgpt'):
+        with patch('gpty.chatgpt.time.sleep'), self.assertLogs('gpty.chatgpt'):
             reply = client._wait_for_reply(error.exception, 'submitted-user')
         self.assertEqual(reply.text, 'Complete answer')
         self.assertEqual(client._get.call_count, 2)

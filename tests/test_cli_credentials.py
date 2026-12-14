@@ -117,8 +117,10 @@ class CredentialErrorDisplayTests(unittest.IsolatedAsyncioTestCase):
             )
             async with app.run_test(size=(95, 40)):
                 log = app.query_one('#event-log', RichLog)
+                # Wrapped lines repeat the event's gutter mark; read past it.
                 visible = ' '.join(
-                    log.render_line(y).text.strip() for y in range(log.size.height)
+                    log.render_line(y).text.strip().lstrip('▎').strip()
+                    for y in range(log.size.height)
                 )
                 self.assertIn('refresh the signed-in credentials', visible)
 

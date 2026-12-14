@@ -1,14 +1,13 @@
-"""Compare native PoW with captured proofs and an independent JS reference."""
+"""Compare native PoW with an independent JS reference."""
 import base64
 import json
-from pathlib import Path
 import random
 import shutil
 import subprocess
 import unittest
 
-from src import _pow
-from src.pow import config_from_requirements, config_json, ProofOfWork, solve
+from gpty import _pow
+from gpty.pow import config_from_requirements, config_json, ProofOfWork, solve
 
 # Pure algorithm copied from the captured ePt/N$/aPt._runCheck definitions.
 # No captured bundle, VM payload, network code, or browser code is executed.
@@ -28,33 +27,6 @@ console.log(JSON.stringify(inputs.map(x=>{
 
 
 class PowTests(unittest.TestCase):
-    def test_all_ten_captured_proofs_byte_for_byte(self):
-        har = Path(__file__).resolve().parents[1] / 'src/chatgpt.com_Archive [26-09-06 13-25-26].har'
-        if not har.exists():
-            self.skipTest('Optional historical capture is not installed')
-        entries = json.loads(har.read_text())['log']['entries']
-        prepares = {}
-        checked = 0
-        for entry in entries:
-            path = entry['request']['url'].split('?')[0]
-            if path.endswith('/chat-requirements/prepare'):
-                response = json.loads(entry['response']['content']['text'])
-                prepares[response['prepare_token']] = response
-            if not path.endswith('/chat-requirements/finalize'):
-                continue
-            body = json.loads(entry['request']['postData']['text'])
-            captured = body['proofofwork']
-            config = json.loads(base64.b64decode(captured[7:-2]))
-            challenge = prepares[body['prepare_token']]['proofofwork']
-            encoded = _pow.run_check(challenge['seed'], challenge['difficulty'], config_json(config),
-                                     config[3], config[9])
-            # Never let unittest print captured token contents on failure.
-            self.assertTrue(encoded is not None and 'gAAAAAB' + encoded == captured,
-                            f'Captured proof {checked} did not reproduce byte-for-byte')
-            self.assertTrue(_pow.verify(challenge['seed'], challenge['difficulty'], captured))
-            checked += 1
-        self.assertEqual(checked, 10)
-
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the independent JS parity check')
     def test_javascript_parity(self):
         rng = random.Random(19)

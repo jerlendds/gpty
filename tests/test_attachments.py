@@ -10,11 +10,10 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from src.attachments import (big_paste, clipboard_paste, document_data, document_mime_type,
+from gpty.attachments import (big_paste, clipboard_paste, document_data, document_mime_type,
                              extract_images)
-from src.chatgpt import BIG_PASTE_CHARS, ChatGPTClient, ChatGPTError, CONVERSATION, SentinelTokens
+from gpty.chatgpt import BIG_PASTE_CHARS, ChatGPTClient, ChatGPTError, CONVERSATION, SentinelTokens
 from tests.test_client import Response, Session
-from src.tui import PasteInput
 
 
 def png():
@@ -55,7 +54,7 @@ class AttachmentTests(unittest.TestCase):
         self.storage.__enter__ = Mock(return_value=self.storage)
         self.storage.__exit__ = Mock(return_value=False)
         self.storage.put.return_value = Response(status=201)
-        self.patch = patch('src.attachments.http.client', return_value=self.storage)
+        self.patch = patch('gpty.attachments.api.client', return_value=self.storage)
         self.patch.start()
         self.addCleanup(self.patch.stop)
 
@@ -69,7 +68,7 @@ class AttachmentTests(unittest.TestCase):
                              token_provider=lambda _: SentinelTokens(f'req-{next(count)}', None, None))
 
     def test_relative_multiple_and_exact_text_removal(self):
-        with patch('src.attachments.Path.open', return_value=io.BytesIO(png())):
+        with patch('gpty.attachments.Path.open', return_value=io.BytesIO(png())):
             text, images = extract_images('a[!!relative/image.png] b')
         self.assertEqual(text, 'a b')
         self.assertEqual(images[0].name, 'image.png')
@@ -154,10 +153,10 @@ class AttachmentTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:2], ['wl-paste', '--no-newline'])
 
     def test_cli_send_resolves_existing_parent_and_uploads(self):
-        from src.main import main
+        from gpty.main import main
         client = self.client()
         client.resume_conversation = Mock(side_effect=lambda conversation, **_: client.parents.update({conversation: 'saved-parent'}))
-        with patch('src.main.ChatGPTClient', return_value=client), contextlib.redirect_stdout(io.StringIO()):
+        with patch('gpty.main.ChatGPTClient', return_value=client), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(['--no-images', 'send', 'Look ' + self.reference,
                                    '--conversation-id', 'existing']), 0)
         client.resume_conversation.assert_called_once_with('existing', model=None)
@@ -167,24 +166,15 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(body['messages'][0]['content']['parts'][1], 'Look ')
 
     def test_explicit_parent_skips_history_lookup(self):
-        from src.main import main
+        from gpty.main import main
         client = self.client()
         client.resume_conversation = Mock()
-        with patch('src.main.ChatGPTClient', return_value=client), contextlib.redirect_stdout(io.StringIO()):
+        with patch('gpty.main.ChatGPTClient', return_value=client), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(['--no-images', 'send', self.reference, '--conversation-id', 'existing',
                                    '--parent-message-id', 'explicit-parent']), 0)
         client.resume_conversation.assert_not_called()
         body = json.loads(client.session.calls[-1][1]['content'])
         self.assertEqual(body['parent_message_id'], 'explicit-parent')
-
-    def test_bracketed_paste_never_emits_enter(self):
-        paste = PasteInput()
-        result = None
-        for key in '\x1b[200~hello\n[!!/tmp/file.png]\x1b[201~':
-            consumed, result = paste.feed(key)
-            self.assertTrue(consumed)
-        self.assertEqual(result, 'hello\n[!!/tmp/file.png]')
-        self.assertEqual(paste.feed('\n'), (False, None))
 
 
 if __name__ == '__main__':
@@ -229,7 +219,7 @@ class DocumentTests(unittest.TestCase):
         self.storage.__enter__ = Mock(return_value=self.storage)
         self.storage.__exit__ = Mock(return_value=False)
         self.storage.put.return_value = Response(status=201)
-        self.patch = patch('src.attachments.http.client', return_value=self.storage)
+        self.patch = patch('gpty.attachments.api.client', return_value=self.storage)
         self.patch.start()
         self.addCleanup(self.patch.stop)
 

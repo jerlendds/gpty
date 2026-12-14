@@ -100,7 +100,7 @@ package (the challenge runtime and interpreter) and holds no captured data.
 2. It writes that version into `pyproject.toml` and `Cargo.toml`, in CI only.
    Nothing is committed back; the tag is the source of truth.
 3. It builds abi3 wheels for gpty and httpxp on Linux x86_64/aarch64
-   (manylinux_2_28) and macOS arm64/x86_64, then smoke-tests each one.
+   (manylinux_2_28) and macOS x86_64, then smoke-tests each one.
 4. It creates the GitHub release `vX.Y.Z`, tagged on the pushed commit, with
    every wheel that built plus `install.sh` and `cp-tokens.bookmarklet.js`.
    One platform failing does not block the release: the others still ship,

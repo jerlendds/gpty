@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
-from src.inline_images import ImageEntry, image_layout, message_items, native_image
+from gpty.inline_images import ImageEntry, image_layout, message_items, native_image
 
 
 class InlineImageTests(unittest.TestCase):

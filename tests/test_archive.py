@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from src.archive import ConversationArchive, download
-from src.chatgpt import ChatGPTClient, CONVERSATION, SentinelTokens
-from src.sse import read_reply
+from gpty.archive import ConversationArchive, download
+from gpty.chatgpt import ChatGPTClient, CONVERSATION, SentinelTokens
+from gpty.sse import read_reply
 
 
 class ArchiveTests(unittest.TestCase):
@@ -43,7 +43,7 @@ class ArchiveTests(unittest.TestCase):
         self.message['content']['parts'] = ['![plot](https://example.org/chart.png) '
             '[source](https://example.org/article) [report](sandbox:/mnt/data/report.pdf)']
         resolve = Mock(return_value={'download_url': 'https://example.org/report.pdf'})
-        with patch('src.archive.download', side_effect=['saved-image.png', OSError()]) as fetch:
+        with patch('gpty.archive.download', side_effect=['saved-image.png', OSError()]) as fetch:
             directory, manifest = self.archive.save('model', 'chat', self.payload,
                                                     resolve_sandbox=resolve)
         self.assertEqual(fetch.call_count, 2)
@@ -56,7 +56,7 @@ class ArchiveTests(unittest.TestCase):
         self.message['content'] = {'content_type': 'multimodal_text', 'parts': [
             {'content_type': 'image_asset_pointer', 'asset_pointer': 'file-service://file_abc'}]}
         resolve = Mock(return_value={'download_url': 'https://example.org/signed', 'mime_type': 'image/png'})
-        with patch('src.archive.download', return_value='image.png') as fetch:
+        with patch('gpty.archive.download', return_value='image.png') as fetch:
             _, manifest = self.archive.save('model', 'chat', self.payload, resolve=resolve)
         resolve.assert_called_once_with('file_abc')
         self.assertEqual(fetch.call_args.kwargs['mime_hint'], 'image/png')
@@ -67,7 +67,7 @@ class ArchiveTests(unittest.TestCase):
         response.iter_bytes.return_value = iter([b'PNG', b'bytes'])
         session = Mock()
         session.stream.return_value = contextlib.nullcontext(response)
-        with patch('src.archive.public_url'), patch('src.archive.http.client', return_value=contextlib.nullcontext(session)):
+        with patch('gpty.archive.public_url'), patch('gpty.archive.api.client', return_value=contextlib.nullcontext(session)):
             name = download('https://example.org/asset', self.root, 'timestamp')
         self.assertEqual(name, 'timestamp-image.png')
         self.assertEqual((self.root / name).read_bytes(), b'PNGbytes')
@@ -81,7 +81,7 @@ class ArchiveTests(unittest.TestCase):
         authenticated.stream.return_value = contextlib.nullcontext(redirect)
         anonymous.stream.return_value = contextlib.nullcontext(image)
         headers = [('Authorization', 'Bearer fake')]
-        with patch('src.archive.public_url'), patch('src.archive.http.client', return_value=contextlib.nullcontext(anonymous)):
+        with patch('gpty.archive.public_url'), patch('gpty.archive.api.client', return_value=contextlib.nullcontext(anonymous)):
             name = download('https://chatgpt.com/backend-api/estuary/content?id=fake', self.root, 'auth-test',
                             authenticated_session=authenticated, authenticated_headers=headers)
         self.assertEqual((self.root / name).read_bytes(), b'PNG')
@@ -96,7 +96,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(client.archive_path, self.root / '.chatgpt/actual-model/chat')
         client.archive = Mock()
         client.archive.save.side_effect = PermissionError()
-        with self.assertLogs('src.chatgpt', level='WARNING') as logs:
+        with self.assertLogs('gpty.chatgpt', level='WARNING') as logs:
             client._archive_conversation('chat', self.payload)
         self.assertIn('do not resend', logs.output[0])
 
@@ -120,7 +120,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(reply.text, '')
         self.assertIn('[Attachment]', reply.display_text)
         resolve = Mock(return_value={'download_url': 'https://example.org/image.png'})
-        with patch('src.archive.download', return_value='saved-image.png'):
+        with patch('gpty.archive.download', return_value='saved-image.png'):
             directory, manifest = self.archive.save('model', reply.conversation_id,
                                                      {'messages': reply.messages}, resolve=resolve)
         self.assertEqual(manifest[0]['status'], 'saved')
@@ -131,7 +131,7 @@ class ArchiveTests(unittest.TestCase):
         protocol = Mock()
         protocol.body.side_effect = lambda path, **kwargs: {'messages': [{}]} if path == CONVERSATION else {}
         provider = Mock(side_effect=[SentinelTokens('first', None, None), SentinelTokens('second', None, None)])
-        with patch('src.chatgpt.WebProtocol', return_value=protocol):
+        with patch('gpty.chatgpt.WebProtocol', return_value=protocol):
             client = ChatGPTClient({'auth': 'fake', 'cookie': 'session=fake'}, session=Session(),
                                    token_provider=provider, archive_root=self.root)
         client.headers = Mock(return_value=[])

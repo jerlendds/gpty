@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from src.images import render_style, saved_images, show_images
+from gpty.images import render_style, saved_images, show_images
 
 
 class ImageTests(unittest.TestCase):
@@ -27,12 +27,12 @@ class ImageTests(unittest.TestCase):
             image_options={'style': 'block', 'config': str(self.root / 'config.json')})
 
     def test_pipes_do_not_launch_viewer(self):
-        with patch('sys.stdout.isatty', return_value=False), patch('src.images.subprocess.run') as run:
+        with patch('sys.stdout.isatty', return_value=False), patch('gpty.images.subprocess.run') as run:
             self.assertEqual(show_images(self.client), 0)
             run.assert_not_called()
 
     def test_cli_uses_local_files_and_configuration(self):
-        with patch('sys.stdout.isatty', return_value=True), patch('src.images.subprocess.run') as run:
+        with patch('sys.stdout.isatty', return_value=True), patch('gpty.images.subprocess.run') as run:
             run.return_value.returncode = 0
             self.assertEqual(show_images(self.client), 1)
         args = run.call_args.args[0]
@@ -46,8 +46,8 @@ class ImageTests(unittest.TestCase):
     def test_failed_viewer_restores_curses(self):
         screen = Mock()
         with patch('sys.stdout.isatty', return_value=True), patch('sys.stdin.isatty', return_value=True), \
-             patch('src.images.curses.def_prog_mode'), patch('src.images.curses.endwin'), \
-             patch('src.images.curses.reset_prog_mode') as restore, patch('src.images.subprocess.run') as run:
+             patch('gpty.images.curses.def_prog_mode'), patch('gpty.images.curses.endwin'), \
+             patch('gpty.images.curses.reset_prog_mode') as restore, patch('gpty.images.subprocess.run') as run:
             run.return_value.returncode = 1
             with self.assertRaisesRegex(RuntimeError, 'status 1'):
                 show_images(self.client, interactive=True, screen=screen)

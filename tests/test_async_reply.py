@@ -3,8 +3,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from src.chatgpt import ChatGPTClient, ChatGPTError
-from src.sse import ReplyPending, read_reply
+from gpty.chatgpt import ChatGPTClient, ChatGPTError
+from gpty.sse import ReplyPending, read_reply
 
 
 class AsyncReplyTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class AsyncReplyTests(unittest.TestCase):
         client._get = Mock(side_effect=[{'mapping': mapping},
             {'mapping': {**mapping, 'image': {'message': image, 'parent': 'user'}}}])
         client.send = Mock()
-        with patch('src.chatgpt.time.sleep'), self.assertLogs('src.chatgpt'):
+        with patch('gpty.chatgpt.time.sleep'), self.assertLogs('gpty.chatgpt'):
             reply = client._wait_for_reply(ReplyPending('chat', [], []), 'new-user')
         self.assertEqual(reply.message_id, 'image')
         self.assertEqual(client._get.call_count, 2)
@@ -39,8 +39,8 @@ class AsyncReplyTests(unittest.TestCase):
         client = object.__new__(ChatGPTClient)
         client._get = Mock(return_value={'mapping': {}})
         client._archive_conversation = Mock()
-        with patch('src.chatgpt.time.monotonic', side_effect=[0, 0, 0, 1, 1]), \
-             self.assertLogs('src.chatgpt'), self.assertRaisesRegex(ChatGPTError, 'read chat'):
+        with patch('gpty.chatgpt.time.monotonic', side_effect=[0, 0, 0, 1, 1]), \
+             self.assertLogs('gpty.chatgpt'), self.assertRaisesRegex(ChatGPTError, 'read chat'):
             client._wait_for_reply(ReplyPending('chat', [], []), 'user', timeout=1)
         self.assertEqual(client.conversation_id, 'chat')
         client._archive_conversation.assert_called_once()

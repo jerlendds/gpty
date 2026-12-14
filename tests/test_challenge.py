@@ -3,8 +3,8 @@
 import unittest
 from types import SimpleNamespace
 
-from src.challenge import AutomaticTokenProvider
-from src.chatgpt import SentinelTokens
+from gpty.challenge import AutomaticTokenProvider
+from gpty.chatgpt import SentinelTokens
 
 
 class AutomaticChallengeTests(unittest.TestCase):

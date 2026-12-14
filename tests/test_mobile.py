@@ -94,10 +94,14 @@ class MobileTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 sidebar, seen = app.query_one("#sidebar"), []
                 app.action_show_side("history")
-                for _ in range(40):
+                # Sample until it lands, not for a fixed time: a busy test run
+                # can stretch the slide past any fixed window.
+                for _ in range(300):
                     await asyncio.sleep(0.01)
                     if sidebar.display:
                         seen.append(sidebar.region.x)
+                        if seen[-1] == 0:
+                            break
                 self.assertEqual(seen, sorted(seen))
                 self.assertGreater(len(set(seen)), 2)
                 self.assertEqual(seen[-1], 0)

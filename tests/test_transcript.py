@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from src.archive import ConversationArchive
-from src.main import main
-from src.rendering import print_history, transcript_lines
-from src.sse import read_reply
+from gpty.archive import ConversationArchive
+from gpty.main import main
+from gpty.rendering import print_history, transcript_lines
+from gpty.sse import read_reply
 
 
 def reply_fixture():
@@ -56,7 +56,7 @@ class TranscriptTests(unittest.TestCase):
 
     def test_cli_text_and_json_include_traces(self):
         reply = reply_fixture()
-        with patch('src.main.ChatGPTClient') as cls:
+        with patch('gpty.main.ChatGPTClient') as cls:
             client = cls.return_value.__enter__.return_value
             client.send.return_value = reply.text
             client.last_reply = reply

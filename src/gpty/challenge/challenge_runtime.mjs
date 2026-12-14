@@ -1,4 +1,4 @@
-// Browser environment for the challenge interpreter captured in the supplied HAR.
+// Browser environment for the bundled challenge interpreter.
 // No application HTTP traffic uses Chromium: intercepted navigation is local.
 import {spawn} from 'node:child_process';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';

@@ -6,15 +6,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from src.harness import Harness, HarnessConfig, HarnessState, StubModel
-from src.harness.chatgpt_model import ChatGPTModel, load_chatgpt_model
-from src.harness.context import ContextBuilder, ContextConfig
-from src.harness.model import CallableModel, describe_model, load_default_model
-from src.harness.protocol import (Done, ProtocolError, TextOutput, ToolCall,
+from gpty.harness import Harness, HarnessConfig, HarnessState, StubModel
+from gpty.harness.chatgpt_model import ChatGPTModel, load_chatgpt_model
+from gpty.harness.context import ContextBuilder, ContextConfig
+from gpty.harness.model import CallableModel, describe_model, load_default_model
+from gpty.harness.protocol import (Done, ProtocolError, TextOutput, ToolCall,
                                   parse_model_response)
-from src.harness.engine import SYSTEM_PATH, load_instructions
-from src.harness.state import INSTRUCTIONS_KEY, EventKind
-from src.harness.tools import default_tools
+from gpty.harness.engine import load_instructions
+from gpty.harness.prompts import SYSTEM_PATH
+from gpty.harness.state import INSTRUCTIONS_KEY, EventKind
+from gpty.harness.tools import default_tools
 
 
 class ScriptedModel:
@@ -53,6 +54,9 @@ class FakeClient:
             raise RuntimeError('transport failed')
         self.conversation_id = 'conv-1'
         return self.reply
+
+    def new(self):
+        self.conversation_id = None
 
     def close(self):
         self.closed = True
@@ -252,13 +256,18 @@ class InstructionsTests(unittest.TestCase):
         self.assertIn('xxxx', body)
         self.assertLessEqual(len(body), harness.config.context.usable_chars)
 
-    def test_missing_file_falls_back_to_the_inline_protocol(self):
-        text = load_instructions(Path('/no/such/SYSTEM.md'))
-        self.assertIn('JSON object', text)
+    def test_missing_explicit_file_is_an_error(self):
+        with self.assertRaisesRegex(TypeError, 'no system prompt'):
+            load_instructions(Path('/no/such/SYSTEM.md'))
 
-    def test_default_instructions_come_from_system_md(self):
-        self.assertTrue(SYSTEM_PATH.is_file(), SYSTEM_PATH)
+    def test_no_path_means_no_instructions(self):
         harness = Harness(model=ScriptedModel(), tools=default_tools(Path(__file__).parent))
+        self.assertEqual(harness.instructions, '')
+
+    def test_explicit_path_loads_system_md(self):
+        self.assertTrue(SYSTEM_PATH.is_file(), SYSTEM_PATH)
+        harness = Harness(model=ScriptedModel(), tools=default_tools(Path(__file__).parent),
+                          config=HarnessConfig(instructions_path=SYSTEM_PATH))
         self.assertEqual(harness.instructions, SYSTEM_PATH.read_text(encoding='utf-8').strip())
 
 
@@ -282,6 +291,9 @@ class ConversationThreadTests(unittest.TestCase):
                 self.conversation_id = f'conv-{self._opened}'
             self.sent.append((self.conversation_id, message))
             return self.replies.pop(0)
+
+        def new(self):
+            self.conversation_id = None
 
         @property
         def threads(self):
@@ -308,15 +320,20 @@ class ConversationThreadTests(unittest.TestCase):
         client = self.Recorder(
             '{"type":"tool","name":"list_files","arguments":{"path":"."}}',
             '{"type":"text","content":"done"}')
-        harness = self.harness(client)
-        asyncio.run(harness.submit('do the thing'))
+        # A tiny workspace keeps the listed tool result small and stable.
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'a.txt').write_text('a')
+            harness = Harness(model=ChatGPTModel(client), tools=default_tools(Path(root)),
+                              config=HarnessConfig(instructions_path=SYSTEM_PATH))
+            asyncio.run(harness.submit('do the thing'))
 
         first, second = (message for _, message in client.sent)
         self.assertTrue(first.startswith('<context>'))
-        self.assertIn('<available-tools>', first)
+        self.assertIn('</available-tools>', first)
         # The follow-up carries only what is new; the thread holds the rest.
+        # (Its format reminder names <available-tools>, but not the manifest.)
         self.assertTrue(second.startswith('<new-events>'))
-        self.assertNotIn('<available-tools>', second)
+        self.assertNotIn('</available-tools>', second)
         self.assertLess(len(second), len(first) / 2)
         self.assertNotIn(harness.instructions, second)
 
@@ -415,7 +432,8 @@ class ChatGPTAdapterTests(unittest.TestCase):
 
     def test_per_step_mode_opens_a_conversation_each_time(self):
         client = FakeClient()
-        model = ChatGPTModel(client, per_step_conversation=True)
+        model = ChatGPTModel(client)
+        model.per_step_conversation = True
         asyncio.run(model.infer('one'))
         asyncio.run(model.infer('two'))
         self.assertEqual([conversation for _, conversation, _ in client.sent], [None, None])
@@ -438,7 +456,7 @@ class ChatGPTAdapterTests(unittest.TestCase):
 
     def test_injected_client_is_not_rebuilt(self):
         client = FakeClient()
-        with patch('src.chatgpt.ChatGPTClient', side_effect=AssertionError('must not construct')):
+        with patch('gpty.chatgpt.ChatGPTClient', side_effect=AssertionError('must not construct')):
             model = load_chatgpt_model(client=client)
         self.assertIs(model.client, client)
         self.assertFalse(model.owns_client)

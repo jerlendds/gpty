@@ -9,44 +9,6 @@ import subprocess
 from pathlib import Path
 
 
-def captured_runtime(entries):
-    """Extract only the inspected config/VM block; fail closed on changed code."""
-    from gpty.chatgpt import ChallengeRequired
-
-    for entry in entries:
-        source = entry["response"]["content"].get("text", "")
-        if "function ePt(e)" in source and "function XPt(e)" in source:
-            start = source.index("function ePt(e)")
-            end = source.index(",AFt,jFt", start)
-            block = source[start:end] + ";"
-            break
-    else:
-        raise ChallengeRequired(
-            "Selected HAR does not contain the supported challenge interpreter"
-        )
-    return (
-        """(() => {
-      const e=f=>{let done=false;return ()=>{if(!done){done=true;f();}}};
-      const ie=()=>{}, rr=()=>{}, Me=()=>crypto.randomUUID();
-      const R=(o,k,v)=>Object.defineProperty(o,k,{value:v,writable:true,configurable:true,enumerable:true});
-    """
-        + block
-        + """
-      oPt(); R$(); YPt(); kFt();
-      window.__challenge={
-        requirements:()=>({p:P$.getRequirementsTokenBlocking(),config:P$.getConfig()}),
-        solve:async (prepared,p)=>{
-          F$(prepared,p);hPt(prepared);
-          if(!prepared.turnstile?.required)return null;
-          if(!prepared.turnstile.dx)throw Error('Unsupported widget challenge');
-          return await QPt(prepared,prepared.turnstile.dx);
-        }
-      };
-      return true;
-    })()"""
-    )
-
-
 class AutomaticTokenProvider:
     """Use a Rust PoW; HTTP stays in httpxp."""
 

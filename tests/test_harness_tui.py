@@ -5,8 +5,10 @@ from pathlib import Path
 
 from textual.widgets import Button, Label, RichLog, TextArea
 
-from src.harness.state import EventKind
-from src.harness.app import HarnessApp, build_app
+from gpty.harness.state import EventKind
+from gpty.harness.app import build_app
+from gpty.harness.prompts import SYSTEM_PATH
+from tests.test_app_ash_integration import FakeClient
 
 WORKSPACE = Path(__file__).resolve().parent
 
@@ -22,7 +24,10 @@ class SlowModel:
 
 
 def app():
-    return build_app(stub=True, workspace=WORKSPACE)
+    # A fake transport: no credentials, no network. SYSTEM.md supplies the
+    # session contract the projection tests look for.
+    return build_app(client=FakeClient(), workspace=WORKSPACE, system=SYSTEM_PATH,
+                     ash_event_file='')
 
 
 def label_text(harness_app, selector):
@@ -99,6 +104,8 @@ class SubmitTests(unittest.IsolatedAsyncioTestCase):
         harness_app = app()
         async with harness_app.run_test() as pilot:
             harness_app.query_one('#composer', TextArea).text = 'clicked task'
+            # Let the first layout pass place the button before clicking it.
+            await pilot.pause()
             await pilot.click('#run-button')
             await settle(pilot, harness_app)
 

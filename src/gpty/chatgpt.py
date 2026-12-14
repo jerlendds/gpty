@@ -16,7 +16,12 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from gpty import api
-from gpty.challenge import ChallengeRequired, FileTokenProvider, SentinelTokens
+from gpty.challenge import (
+    ChallengeRequired,
+    CloudflareError,
+    FileTokenProvider,
+    SentinelTokens,
+)
 from gpty.protocol import WebProtocol
 from gpty.sse import ReplyPending, StreamError, read_reply
 
@@ -995,7 +1000,9 @@ class ChatGPTClient:
                 reply = read_reply(response.iter_lines(), on_text)
         except ReplyPending as pending:
             reply = self._wait_for_reply(pending, user_message["id"])
-        except ChatGPTError:
+        except (ChatGPTError, CloudflareError):
+            # A rejected turn (403 challenge, 401) was never delivered; report
+            # it as is rather than as an uncertain transport failure.
             raise
         except StreamError as exc:
             raise ChatGPTError(str(exc)) from exc

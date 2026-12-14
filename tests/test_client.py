@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch as mock_patch
 
-from src.chatgpt import (ChatGPTClient, ChatGPTError, ChallengeRequired, CONVERSATION,
-                         DEFAULT_HAR, FileTokenProvider, HARProtocol, PREPARE, SentinelTokens)
-from src.http import client as http_client
-from src.protocol import WebProtocol
-from src.sse import StreamError, read_reply
+from gpty.api import client as http_client
+from gpty.chatgpt import (ChatGPTClient, ChatGPTError, ChallengeRequired, CONVERSATION,
+                          FileTokenProvider, PREPARE, SentinelTokens)
+from gpty.protocol import WebProtocol
+from gpty.sse import StreamError, read_reply
 
 
 def stream(text='Hello', conversation='server-id', message='assistant-id'):
@@ -64,9 +64,8 @@ class ClientTests(unittest.TestCase):
         credentials = {k: 'test-value' for k in ('auth', 'device', 'version', 'build', 'session',
                                                'lang', 'echo', 'telemetry', 'genui', 'account')}
         credentials['cookie'] = 'session=test-cookie'
-        with mock_patch('src.chatgpt.HARProtocol', side_effect=AssertionError('HAR must not be loaded')):
-            return ChatGPTClient(credentials, session=session or Session(), token_provider=provider,
-                                 archive_root=archive.name)
+        return ChatGPTClient(credentials, session=session or Session(), token_provider=provider,
+                             archive_root=archive.name)
 
     def test_transport_options_and_firefox_headers(self):
         with http_client() as session:
@@ -99,22 +98,6 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(protocol.body(CONVERSATION)['messages'][0]['metadata']['selected_sources'], [])
         self.assertNotIn('messages', protocol.body(PREPARE))
 
-    def test_cli_sends_without_opening_any_har(self):
-        import contextlib
-        import io
-        from src.main import main
-        client = self.make_client(provider=lambda _: SentinelTokens('req', 'ts', 'proof'))
-        original_read = Path.read_text
-        def read(path, *args, **kwargs):
-            if path.suffix == '.har':
-                raise AssertionError('CLI tried to read a HAR')
-            return original_read(path, *args, **kwargs)
-        with mock_patch.object(Path, 'read_text', read), mock_patch('src.main.ChatGPTClient', return_value=client) as factory:
-            with contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(main(['--credentials', 'unused.json', '--no-images', 'send', 'hello', '--json']), 0)
-        self.assertEqual(json.loads(output.getvalue())['text'], 'Hello')
-        self.assertNotIn('har', factory.call_args.kwargs)
-
     def test_new_and_followup(self):
         count = iter(range(3))
         client = self.make_client(provider=lambda _: SentinelTokens('req', f'ts-{next(count)}', 'proof'))
@@ -137,8 +120,8 @@ class ClientTests(unittest.TestCase):
         for path, request in calls:
             self.assertEqual(int(dict(request['headers'])['Content-Length']), len(request['content']))
 
-    def test_mint_flow_uses_fresh_tokens_and_no_har_one_shot_headers(self):
-        from src import _pow
+    def test_mint_flow_uses_fresh_tokens_and_no_one_shot_headers(self):
+        from gpty import _pow
         client = self.make_client()
         client.credentials['p'] = _pow.requirements_token_blocking(json.dumps([0] * 25))
         def post(path, **kwargs):
@@ -163,7 +146,7 @@ class ClientTests(unittest.TestCase):
             self.assertFalse(any(k.lower().startswith('openai-sentinel-') for k, _ in request['headers']))
 
     def test_existing_prepare_and_turnstile_callback_stay_bound(self):
-        from src import _pow
+        from gpty import _pow
         client = self.make_client()
         p = _pow.requirements_token_blocking(json.dumps([0] * 25))
         prepared = {'prepare_token': 'same-prepare', 'proofofwork': {'required': False},
@@ -216,20 +199,6 @@ class ClientTests(unittest.TestCase):
     def test_error_frame(self):
         with self.assertRaises(StreamError):
             read_reply(['data: {"error":{"message":"private detail"}}', '', 'data: [DONE]', ''])
-
-    def test_all_captured_streams(self):
-        original = Path(__file__).resolve().parents[1] / 'src/chatgpt.com_Archive [26-09-06 13-25-26].har'
-        if not original.exists():
-            self.skipTest('Optional historical capture is not installed')
-        lengths = []
-        for entry in json.loads(original.read_text())['log']['entries']:
-            if entry['request']['url'].endswith(CONVERSATION) and entry['response']['status'] == 200:
-                reply = read_reply(entry['response']['content']['text'].splitlines())
-                self.assertTrue(reply.conversation_id)
-                self.assertTrue(reply.message_id)
-                lengths.append(len(reply.text))
-        # Two captured image/tool turns finish with empty assistant text.
-        self.assertEqual(lengths, [3, 82, 32, 2033, 319, 0, 0, 108, 65])
 
     def test_token_file_freshness_and_reuse(self):
         with tempfile.TemporaryDirectory() as directory:

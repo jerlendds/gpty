@@ -69,7 +69,7 @@ prebuilt wheels for your platform from the latest
 [GitHub release](https://github.com/jerlendds/gpty/releases) and installs
 `gpty` with [`uv tool`](https://docs.astral.sh/uv/concepts/tools/), so it runs
 from any directory. It offers to install uv if you don't have it. Prebuilt
-wheels cover Linux x86_64/aarch64 and macOS arm64/x86_64.
+wheels cover Linux x86_64/aarch64 and macOS x86_64.
 
 Pass options after `bash -s --`:
 
@@ -372,8 +372,8 @@ Captured observation headers and page script lists are not replayed; supported
 observation headers can be supplied by a fresh token provider. Live acceptance
 still depends on the current server challenge and signed-in session.
 
-Historical HAR analysis utilities remain available separately. Credentials,
-token bundles, HARs, and extracted challenge evidence must remain private.
+Credentials, token bundles, browser captures, and extracted challenge evidence
+must remain private.
 
 ## Rust proof-of-work
 

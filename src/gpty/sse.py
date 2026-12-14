@@ -1,4 +1,4 @@
-"""Decode HAR-observed SSE, retaining server-provided thinking and tool messages."""
+"""Decode the web client's SSE stream, retaining server-provided thinking and tool messages."""
 from __future__ import annotations
 
 import copy

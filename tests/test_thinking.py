@@ -3,10 +3,10 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from src.chatgpt import (CONVERSATION, PREPARE, THINKING_LEVELS, ChatGPTClient, ChatGPTError,
+from gpty.chatgpt import (CONVERSATION, PREPARE, THINKING_LEVELS, ChatGPTClient, ChatGPTError,
                          SentinelTokens, default_effort, level_label, model_family,
                          normalize_level, resolve_thinking, thinking_level)
-from src.protocol import WebProtocol
+from gpty.protocol import WebProtocol
 from tests.test_client import Response, Session
 
 # The five stops the composer PATCHed, in slider order, captured 2026-09-10.

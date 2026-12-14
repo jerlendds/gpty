@@ -4,8 +4,8 @@ import io
 import unittest
 from unittest.mock import Mock, patch
 
-from src.chatgpt import ChatGPTClient, ChatGPTError
-from src.main import main
+from gpty.chatgpt import ChatGPTClient, ChatGPTError
+from gpty.main import main
 
 
 def history():
@@ -44,7 +44,7 @@ class ResumeTests(unittest.TestCase):
             client.resume_conversation('chat')
 
     def test_append_cli(self):
-        with patch('src.main.ChatGPTClient') as cls:
+        with patch('gpty.main.ChatGPTClient') as cls:
             client = cls.return_value.__enter__.return_value
             client.send.return_value = 'Appended'
             output = io.StringIO()
@@ -55,10 +55,11 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(output.getvalue().strip(), 'Appended')
 
     def test_interactive_cli(self):
-        with patch('src.main.ChatGPTClient') as cls, patch('src.tui.run') as run, \
+        with patch('gpty.main.ChatGPTClient') as cls, patch('gpty.chat_tui.ChatApp') as app, \
                 patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True):
             self.assertEqual(main(['resume', 'chat']), 0)
             client = cls.return_value.__enter__.return_value
             client.resume_conversation.assert_called_once_with('chat', model=None)
-            run.assert_called_once_with(client)
+            app.assert_called_once_with(client, show_inline_images=True)
+            app.return_value.run.assert_called_once_with()
             client.send.assert_not_called()
